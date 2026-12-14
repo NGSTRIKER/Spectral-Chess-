@@ -163,7 +163,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <span className={`re-pill ${sharpBadge.toLowerCase()}`}>Re {state.reynolds_number}</span>
             </div>
             <div className="pv-line" title={state.pv_san.join(' ')}>
-              {state.pv_san.length > 0 ? `PV: ${state.pv_san.slice(0, 7).join(' ')}` : 'Spectral v0.7.0 (D2Q17 Fluid-Wave WASM)'}
+              {state.pv_san.length > 0 ? `PV: ${state.pv_san.slice(0, 7).join(' ')}` : 'Spectral v0.7.1 (D2Q17 Fluid-Wave WASM)'}
             </div>
           </div>
 

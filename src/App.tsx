@@ -406,7 +406,7 @@ export function App() {
       <div className="loading-screen">
         <div className="loading-card">
           <div className="spinner" />
-          <h2>Loading Spectral v0.7.0…</h2>
+          <h2>Loading Spectral v0.7.1…</h2>
           <p>Initializing SFLUID05 D2Q17 WebAssembly Engine</p>
         </div>
       </div>
@@ -570,7 +570,7 @@ export function App() {
                     </div>
                     <h2 className="modal-title">{gameResultStr}</h2>
                     <p className="modal-sub">
-                      {state.history.length} plies played · Spectral v0.7.0 ({selectedBot.rating})
+                      {state.history.length} plies played · Spectral v0.7.1 ({selectedBot.rating})
                     </p>
                     <div className="modal-actions">
                       <button
