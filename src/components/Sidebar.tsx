@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -41,6 +42,7 @@ interface SidebarProps {
   onFlip: () => void;
   onHint: () => void;
   onLoadFen: (fen: string) => void;
+  fenError: string | null;
   overlay: OverlayMode;
   onOverlayChange: (o: OverlayMode) => void;
   viewPly: number | null;
@@ -65,6 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onFlip,
   onHint,
   onLoadFen,
+  fenError,
   overlay,
   onOverlayChange,
   viewPly,
@@ -445,12 +448,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
           <div className="section-label" style={{ marginTop: '14px' }}>Load FEN Position</div>
           <textarea
-            className="fen-textarea"
+            className={`fen-textarea ${fenError ? 'error' : ''}`}
             rows={3}
             value={fenDraft}
             onChange={(e) => setFenDraft(e.target.value)}
             spellCheck={false}
           />
+          {fenError && (
+            <div className="fen-error" role="alert">
+              <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span>{fenError}</span>
+            </div>
+          )}
           <div className="action-row-2">
             <button type="button" className="btn-green-cta" onClick={() => onLoadFen(fenDraft.trim())}>
               Load FEN

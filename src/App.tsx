@@ -78,6 +78,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [engineBusy, setEngineBusy] = useState(false);
+  const [fenError, setFenError] = useState<string | null>(null);
   const [viewPly, setViewPly] = useState<number | null>(null);
   const [hintMoveUci, setHintMoveUci] = useState<string | null>(null);
   const [premove, setPremove] = useState<Premove | null>(null);
@@ -90,6 +91,8 @@ export function App() {
   const [clockSyncEpoch, setClockSyncEpoch] = useState(0);
   const stateRef = useRef<EngineState | null>(null);
   stateRef.current = state;
+  // Monotonic generation counter to drop stale async engine responses across resets/undo/FEN loads
+  const gameGenRef = useRef(0);
 
   useEffect(() => {
     spectralEngine
@@ -118,11 +121,15 @@ export function App() {
   }, [state]);
 
   const handleWhiteTimeout = useCallback(() => {
+    gameGenRef.current += 1;
+    setEngineBusy(false);
     setGameResultStr('Black Won on Time');
     chessAudio.playGameEnd();
   }, []);
 
   const handleBlackTimeout = useCallback(() => {
+    gameGenRef.current += 1;
+    setEngineBusy(false);
     setGameResultStr('White Won on Time');
     chessAudio.playGameEnd();
   }, []);
@@ -130,6 +137,7 @@ export function App() {
   const runEngineTurn = useCallback(async (bot: BotPreset, tc: TimeControlPreset) => {
     const cur = stateRef.current;
     if (!cur || cur.status !== 'playing') return;
+    const gen = gameGenRef.current;
     setEngineBusy(true);
     setHintMoveUci(null);
     try {
@@ -140,6 +148,7 @@ export function App() {
           : bot.movetimeMs;
       const prevCount = cur.squares.filter(Boolean).length;
       const next = await spectralEngine.engineMove(bot.depth, budget);
+      if (gen !== gameGenRef.current) return;
       const nextCount = next.squares.filter(Boolean).length;
       if (tc.baseMs > 0 && tc.incMs > 0 && next.status === 'playing') {
         if (cur.side_to_move === 'w') whiteClockRef.current += tc.incMs;
@@ -151,18 +160,22 @@ export function App() {
       const lastUci = next.history[next.history.length - 1]?.uci || '';
       playSoundForMove(next, lastUci, nextCount < prevCount);
     } finally {
-      setEngineBusy(false);
+      if (gen === gameGenRef.current) {
+        setEngineBusy(false);
+      }
     }
   }, []);
 
   const handleUserMove = useCallback(
     async (uci: string) => {
       if (!stateRef.current || stateRef.current.status !== 'playing' || gameResultStr) return;
+      const gen = gameGenRef.current;
       setViewPly(null);
       setHintMoveUci(null);
       const prev = stateRef.current;
       const mvMeta = prev.legal_moves.find((m) => m.uci === uci);
       const next = await spectralEngine.makeMove(uci);
+      if (gen !== gameGenRef.current) return;
       if (next.history.length === prev.history.length) return;
 
       if (selectedTime.baseMs > 0 && !playBothSides && selectedTime.incMs > 0 && next.status === 'playing') {
@@ -176,6 +189,7 @@ export function App() {
 
       if (!playBothSides && next.status === 'playing' && next.side_to_move !== playerColor) {
         setTimeout(() => {
+          if (gen !== gameGenRef.current) return;
           void runEngineTurn(selectedBot, selectedTime);
         }, 0);
       }
@@ -205,8 +219,10 @@ export function App() {
 
   const handleStartNewGame = useCallback(
     async (choice: 'w' | 'b' | 'random', bothSides = false) => {
+      const gen = ++gameGenRef.current;
       const resolved: 'w' | 'b' = choice === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : choice;
       setEngineBusy(false);
+      setFenError(null);
       setPremove(null);
       setHintMoveUci(null);
       setViewPly(null);
@@ -220,11 +236,17 @@ export function App() {
       setClockSyncEpoch((v) => v + 1);
 
       const fresh = await spectralEngine.newGame('');
+      if (gen !== gameGenRef.current) return;
+      if (fresh.error) {
+        setFenError(fresh.error);
+        return;
+      }
       setState(fresh);
       setBaseSquares(fresh.squares);
 
       if (!bothSides && resolved === 'b') {
         setTimeout(() => {
+          if (gen !== gameGenRef.current) return;
           void runEngineTurn(selectedBot, selectedTime);
         }, 0);
       }
@@ -234,25 +256,41 @@ export function App() {
 
   const handleLoadFen = useCallback(
     async (fen: string) => {
-      if (!fen) return;
+      if (!fen) {
+        setFenError('Please enter a FEN string.');
+        return;
+      }
+      const gen = ++gameGenRef.current;
       setEngineBusy(false);
-      setPremove(null);
-      setHintMoveUci(null);
-      setViewPly(null);
-      setGameResultStr(null);
-      setModalDismissed(false);
-      whiteClockRef.current = selectedTime.baseMs;
-      blackClockRef.current = selectedTime.baseMs;
-      setClockSyncEpoch((v) => v + 1);
-      const loaded = await spectralEngine.newGame(fen);
-      setState(loaded);
-      setBaseSquares(loaded.squares);
+      setFenError(null);
+      try {
+        const loaded = await spectralEngine.newGame(fen);
+        if (gen !== gameGenRef.current) return;
+        if (loaded.error) {
+          setFenError(loaded.error);
+          return;
+        }
+        setPremove(null);
+        setHintMoveUci(null);
+        setViewPly(null);
+        setGameResultStr(null);
+        setModalDismissed(false);
+        whiteClockRef.current = selectedTime.baseMs;
+        blackClockRef.current = selectedTime.baseMs;
+        setClockSyncEpoch((v) => v + 1);
+        setState(loaded);
+        setBaseSquares(loaded.squares);
+      } catch (e) {
+        if (gen !== gameGenRef.current) return;
+        setFenError(e instanceof Error ? e.message : String(e));
+      }
     },
     [selectedTime.baseMs],
   );
 
   const handleUndo = useCallback(async () => {
     if (!stateRef.current || engineBusy || stateRef.current.history.length === 0) return;
+    const gen = ++gameGenRef.current;
     setPremove(null);
     setHintMoveUci(null);
     setViewPly(null);
@@ -260,23 +298,30 @@ export function App() {
     const cur = stateRef.current;
     const plies = !playBothSides && cur.side_to_move === playerColor && cur.history.length >= 2 ? 2 : 1;
     const prev = await spectralEngine.undo(plies);
+    if (gen !== gameGenRef.current) return;
     setState(prev);
   }, [engineBusy, playBothSides, playerColor]);
 
   const handleHint = useCallback(async () => {
     if (!stateRef.current || engineBusy || stateRef.current.status !== 'playing') return;
+    const gen = gameGenRef.current;
     setEngineBusy(true);
     try {
       const analyzed = await spectralEngine.analyze(11, 600);
+      if (gen !== gameGenRef.current) return;
       setState(analyzed);
       if (analyzed.pv.length > 0) setHintMoveUci(analyzed.pv[0]);
     } finally {
-      setEngineBusy(false);
+      if (gen === gameGenRef.current) {
+        setEngineBusy(false);
+      }
     }
   }, [engineBusy]);
 
   const handleResign = useCallback(() => {
     if (!stateRef.current || stateRef.current.status !== 'playing' || gameResultStr) return;
+    gameGenRef.current += 1;
+    setEngineBusy(false);
     setGameResultStr(playerColor === 'w' ? 'Black Won by Resignation' : 'White Won by Resignation');
     chessAudio.playGameEnd();
   }, [gameResultStr, playerColor]);
@@ -585,6 +630,7 @@ export function App() {
           onFlip={handleFlip}
           onHint={handleHint}
           onLoadFen={handleLoadFen}
+          fenError={fenError}
           overlay={overlay}
           onOverlayChange={setOverlay}
           viewPly={viewPly}

@@ -48,6 +48,7 @@ export interface EngineState {
   pv: string[];
   pv_san: string[];
   history: HistoryItem[];
+  error?: string | null;
 }
 
 export type OverlayMode = 'none' | 'pressure' | 'flow' | 'turbulence' | 'dam';

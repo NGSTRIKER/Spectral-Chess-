@@ -30,10 +30,15 @@ function runCmd(op: number, input: string, arg1: number, arg2: number): EngineSt
   const exports = wasmInst.exports as {
     memory: WebAssembly.Memory;
     spectral_in_ptr: () => number;
+    spectral_in_cap?: () => number;
     spectral_out_ptr: () => number;
     spectral_cmd: (op: number, len: number, a1: number, a2: number) => number;
   };
+  const cap = exports.spectral_in_cap?.() ?? 4096;
   const bufBytes = enc.encode(input);
+  if (bufBytes.length > cap) {
+    throw new Error(`Input exceeds WASM buffer capacity (${bufBytes.length} > ${cap} bytes)`);
+  }
   if (bufBytes.length > 0) {
     new Uint8Array(exports.memory.buffer, exports.spectral_in_ptr(), bufBytes.length).set(bufBytes);
   }
